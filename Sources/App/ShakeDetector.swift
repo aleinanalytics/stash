@@ -1,6 +1,6 @@
 import AppKit
 
-/// Notices when the user shakes the pointer while dragging something.
+/// Notices when the user shakes the pointer, or holds a modifier key, while dragging something.
 ///
 /// How it stays cheap:
 /// - A global monitor for `leftMouseDragged` only wakes the app while a mouse button is held
@@ -20,12 +20,15 @@ final class ShakeDetector {
 
     var onShake: ((CGPoint) -> Void)?
     var sensitivity: Sensitivity = .medium
+    var shakeEnabled = true
+    /// Holding this key during a drag opens a shelf right away. nil turns it off.
+    var modifier: NSEvent.ModifierFlags?
+    /// Bundle identifiers of apps whose drags are left alone.
+    var ignoredApps: Set<String> = []
 
-    var isEnabled = false {
-        didSet {
-            guard isEnabled != oldValue else { return }
-            isEnabled ? start() : stop()
-        }
+    /// Starts or stops listening according to the settings above.
+    func apply() {
+        (shakeEnabled || modifier != nil) ? start() : stop()
     }
 
     private var monitor: Any?
@@ -33,6 +36,7 @@ final class ShakeDetector {
     private let dragPasteboard = NSPasteboard(name: .drag)
     private var baseline = 0
     private var fired = false
+    private var dragSeen = false
 
     private var startX: CGFloat?
     private var direction: CGFloat = 0
@@ -60,6 +64,7 @@ final class ShakeDetector {
 
     private func beginGesture() {
         guard timer == nil else { return }
+        dragSeen = false
         startX = nil
         direction = 0
         turns.removeAll()
@@ -80,7 +85,24 @@ final class ShakeDetector {
     private func tick() {
         guard NSEvent.pressedMouseButtons & 1 != 0 else { endGesture(); return }
         guard !fired, dragPasteboard.changeCount != baseline else { return }
-        feed(NSEvent.mouseLocation.x, ProcessInfo.processInfo.systemUptime)
+        if !dragSeen {
+            // First moment of a real drag: skip it entirely if it comes from an ignored app.
+            dragSeen = true
+            if let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, ignoredApps.contains(id) {
+                fired = true
+                return
+            }
+        }
+        if let modifier, NSEvent.modifierFlags.contains(modifier) {
+            fire()
+            return
+        }
+        if shakeEnabled { feed(NSEvent.mouseLocation.x, ProcessInfo.processInfo.systemUptime) }
+    }
+
+    private func fire() {
+        fired = true   // one shelf per drag
+        onShake?(NSEvent.mouseLocation)
     }
 
     private func feed(_ x: CGFloat, _ now: TimeInterval) {
@@ -98,9 +120,6 @@ final class ShakeDetector {
         extreme = x
         turns.append(now)
         turns.removeAll { now - $0 > window }
-        if turns.count >= sensitivity.turns {
-            fired = true   // one shelf per drag
-            onShake?(NSEvent.mouseLocation)
-        }
+        if turns.count >= sensitivity.turns { fire() }
     }
 }

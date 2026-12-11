@@ -17,7 +17,13 @@ final class ShelfPanel: NSPanel {
         isMovableByWindowBackground = true
         isReleasedWhenClosed = false
         animationBehavior = .utilityWindow
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        applySpaces()
+    }
+
+    /// All Spaces, or only the one the shelf was created on.
+    func applySpaces() {
+        collectionBehavior = MainActor.assumeIsolated { Prefs.shared.currentSpaceOnly }
+            ? [.fullScreenAuxiliary] : [.canJoinAllSpaces, .fullScreenAuxiliary]
     }
 
     override var canBecomeKey: Bool { true }
@@ -127,6 +133,15 @@ final class ShelfController: NSObject, NSWindowDelegate, NSDraggingSource,
     // MARK: Receiving drops
 
     func accept(_ pb: NSPasteboard) -> Bool {
+        let (items, promises) = collect(pb)
+        add(items)
+        receive(promises) { [weak self] urls in self?.add(urls.map { .file($0, owned: true) }) }
+        return !items.isEmpty || !promises.isEmpty
+    }
+
+    /// Reads what was dropped: files, links, promised files (browser images, Mail attachments),
+    /// and as a fallback plain text or image data, saved as files.
+    private func collect(_ pb: NSPasteboard) -> ([ShelfItem], [NSFilePromiseReceiver]) {
         var items: [ShelfItem] = []
         var promises: [NSFilePromiseReceiver] = []
         let titles = (pb.pasteboardItems ?? []).map { $0.string(forType: NSPasteboard.PasteboardType("public.url-name")) }
@@ -149,13 +164,37 @@ final class ShelfController: NSObject, NSWindowDelegate, NSDraggingSource,
             }
         }
 
-        add(items)
+        return (items, promises)
+    }
+
+    /// Calls `done` once per promise as each file arrives.
+    private func receive(_ promises: [NSFilePromiseReceiver], each done: @escaping ([URL]) -> Void) {
+        guard !promises.isEmpty else { return }
         let dir = Store.shared.filesDir(for: id)
         for r in promises {
-            r.receivePromisedFiles(atDestination: dir, options: [:], operationQueue: promiseQueue) { [weak self] url, error in
+            r.receivePromisedFiles(atDestination: dir, options: [:], operationQueue: promiseQueue) { url, error in
                 guard error == nil else { return }
-                DispatchQueue.main.async { self?.add([.file(url, owned: true)]) }
+                DispatchQueue.main.async { done([url]) }
             }
+        }
+    }
+
+    /// Instant action: share what was dropped without keeping it on the shelf.
+    func share(_ pb: NSPasteboard, with action: InstantAction) -> Bool {
+        let (items, promises) = collect(pb)
+        var urls = items.compactMap(\.url)
+        var left = promises.count
+        let perform = { [weak self] in
+            guard let self, !urls.isEmpty, let service = action.service else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            service.perform(withItems: urls)
+            if self.shelf.items.isEmpty { self.close() }
+        }
+        if left == 0 { perform() }
+        receive(promises) { got in
+            urls += got
+            left -= 1
+            if left == 0 { perform() }
         }
         return !items.isEmpty || !promises.isEmpty
     }
@@ -188,7 +227,9 @@ final class ShelfController: NSObject, NSWindowDelegate, NSDraggingSource,
 
     nonisolated func draggingSession(_ session: NSDraggingSession,
                                      sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .outsideApplication ? [.copy, .move, .link, .generic, .delete] : .copy
+        guard context == .outsideApplication else { return .copy }
+        let copyOnly = MainActor.assumeIsolated { Prefs.shared.copyInsteadOfMove }
+        return copyOnly ? [.copy, .link, .generic] : [.copy, .move, .link, .generic, .delete]
     }
 
     nonisolated func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint,
@@ -198,6 +239,9 @@ final class ShelfController: NSObject, NSWindowDelegate, NSDraggingSource,
             let items = dragged
             dragged = []
             guard !operation.isEmpty else { return }
+            if Prefs.shared.closeAfterDragOut, Set(items.map(\.id)) == Set(shelf.items.map(\.id)) {
+                close()   // everything was taken; the shelf stays in Recent Shelves
+            }
             // If the drop moved the files away (Finder on the same disk, or the Trash),
             // they have left the shelf. Finder moves after the drop, so look a bit later.
             for delay in [0.8, 3.0] {
@@ -356,7 +400,21 @@ final class ShelfController: NSObject, NSWindowDelegate, NSDraggingSource,
         }
     }
 
-    /// Where a new shelf goes: beside the pointer, inside the screen it is on.
+    /// Where a new shelf goes, on the screen the pointer is on.
+    static func placement(_ location: ShelfLocation, pointer p: CGPoint, size: NSSize = compactSize) -> CGPoint {
+        let screen = NSScreen.screens.first { NSMouseInRect(p, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
+        let vf = screen.visibleFrame, m: CGFloat = 16
+        switch location {
+        case .pointer: return placement(near: p, size: size)
+        case .topRight: return CGPoint(x: vf.maxX - size.width - m, y: vf.maxY - size.height - m)
+        case .topLeft: return CGPoint(x: vf.minX + m, y: vf.maxY - size.height - m)
+        case .bottomRight: return CGPoint(x: vf.maxX - size.width - m, y: vf.minY + m)
+        case .bottomLeft: return CGPoint(x: vf.minX + m, y: vf.minY + m)
+        case .center: return CGPoint(x: vf.midX - size.width / 2, y: vf.midY - size.height / 2)
+        }
+    }
+
+    /// Beside the pointer, inside the screen it is on.
     static func placement(near p: CGPoint, size: NSSize = compactSize) -> CGPoint {
         let screen = NSScreen.screens.first { NSMouseInRect(p, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
         let vf = screen.visibleFrame

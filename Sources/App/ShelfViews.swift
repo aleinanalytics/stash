@@ -145,18 +145,32 @@ final class ShelfView: NSView {
         guard !isOwnDrag(sender) else { return [] }
         highlight.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
         highlight.isHidden = false
-        return .copy
+        if current === empty { empty.showActions(Prefs.shared.activeInstantActions) }
+        return draggingUpdated(sender)
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        isOwnDrag(sender) ? [] : .copy
+        guard !isOwnDrag(sender) else { return [] }
+        if current === empty {
+            empty.hovered = empty.action(at: empty.convert(sender.draggingLocation, from: nil))
+            highlight.isHidden = empty.hovered != nil
+        }
+        return .copy
     }
 
-    override func draggingExited(_ sender: NSDraggingInfo?) { highlight.isHidden = true }
-    override func draggingEnded(_ sender: NSDraggingInfo) { highlight.isHidden = true }
+    override func draggingExited(_ sender: NSDraggingInfo?) { endDropFeedback() }
+    override func draggingEnded(_ sender: NSDraggingInfo) { endDropFeedback() }
+
+    private func endDropFeedback() {
+        highlight.isHidden = true
+        empty.hovered = nil
+        empty.showActions([])
+    }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        highlight.isHidden = true
+        let action = current === empty ? empty.hovered : nil
+        endDropFeedback()
+        if let action { return controller.share(sender.draggingPasteboard, with: action) }
         return controller.accept(sender.draggingPasteboard)
     }
 
@@ -185,10 +199,17 @@ final class ShelfView: NSView {
     }
 }
 
-/// Shown while the shelf is empty.
+/// Shown while the shelf is empty. While something is dragged over it, it can also
+/// offer instant actions (AirDrop, Messages, Mail): dropping on one shares right away.
 final class EmptyView: NSView {
     private let icon = NSImageView()
     private let label = NSTextField(wrappingLabelWithString: L("Drop files here"))
+    private var tiles: [ActionTile] = []
+    private let tileHeight: CGFloat = 54
+
+    var hovered: InstantAction? {
+        didSet { tiles.forEach { $0.isHighlighted = $0.action == hovered } }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -198,27 +219,95 @@ final class EmptyView: NSView {
         label.font = .systemFont(ofSize: 11, weight: .medium)
         label.textColor = .secondaryLabelColor
         label.alignment = .center
-        for v in [icon, label] as [NSView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(v)
-        }
-        NSLayoutConstraint.activate([
-            icon.centerXAnchor.constraint(equalTo: centerXAnchor),
-            icon.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -10),
-            label.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 8),
-            label.centerXAnchor.constraint(equalTo: centerXAnchor),
-            label.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -28),
-        ])
+        addSubview(icon)
+        addSubview(label)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    func showActions(_ actions: [InstantAction]) {
+        guard actions != tiles.map(\.action) else { return }
+        tiles.forEach { $0.removeFromSuperview() }
+        tiles = actions.map(ActionTile.init(action:))
+        tiles.forEach(addSubview)
+        hovered = nil
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    func action(at point: NSPoint) -> InstantAction? {
+        tiles.first { $0.frame.contains(point) }?.action
+    }
+
+    private var dropRect: NSRect {
+        var r = bounds.insetBy(dx: 8, dy: 6)
+        if !tiles.isEmpty { r.origin.y += tileHeight + 4; r.size.height -= tileHeight + 4 }
+        return r
+    }
+
+    override func layout() {
+        super.layout()
+        let r = dropRect
+        let compact = !tiles.isEmpty
+        icon.isHidden = compact && r.height < 70
+        let iconSize = icon.isHidden ? .zero : icon.fittingSize
+        let labelWidth = r.width - 20
+        let labelSize = label.sizeThatFits(NSSize(width: labelWidth, height: 100))
+        let total = iconSize.height + (icon.isHidden ? 0 : 8) + labelSize.height
+        let top = r.midY + total / 2
+        icon.frame = NSRect(x: r.midX - iconSize.width / 2, y: top - iconSize.height, width: iconSize.width, height: iconSize.height)
+        label.frame = NSRect(x: r.midX - labelWidth / 2, y: top - total, width: labelWidth, height: labelSize.height)
+
+        guard !tiles.isEmpty else { return }
+        let width = (bounds.width - 16) / CGFloat(tiles.count)
+        for (i, tile) in tiles.enumerated() {
+            tile.frame = NSRect(x: 8 + CGFloat(i) * width, y: 4, width: width, height: tileHeight)
+        }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 6), xRadius: 12, yRadius: 12)
+        let p = NSBezierPath(roundedRect: dropRect, xRadius: 12, yRadius: 12)
         p.lineWidth = 1.5
         p.setLineDash([5, 4], count: 2, phase: 0)
         NSColor.tertiaryLabelColor.setStroke()
         p.stroke()
+    }
+}
+
+final class ActionTile: NSView {
+    let action: InstantAction
+    private let icon = NSImageView()
+    private let label = NSTextField(labelWithString: "")
+
+    var isHighlighted = false {
+        didSet {
+            layer?.backgroundColor = isHighlighted ? NSColor.controlAccentColor.withAlphaComponent(0.25).cgColor : nil
+            label.textColor = isHighlighted ? .labelColor : .secondaryLabelColor
+        }
+    }
+
+    init(action: InstantAction) {
+        self.action = action
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 9
+        icon.image = action.image
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        label.stringValue = action.title
+        label.font = .systemFont(ofSize: 9.5, weight: .medium)
+        label.textColor = .secondaryLabelColor
+        label.alignment = .center
+        label.lineBreakMode = .byTruncatingTail
+        addSubview(icon)
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        icon.frame = NSRect(x: bounds.midX - 14, y: bounds.height - 33, width: 28, height: 28)
+        label.frame = NSRect(x: 2, y: 4, width: bounds.width - 4, height: 13)
     }
 }
 

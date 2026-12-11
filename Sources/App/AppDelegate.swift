@@ -1,20 +1,17 @@
 import AppKit
-import ServiceManagement
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let shake = ShakeDetector()
+    private let watcher = FolderWatcher()
     private var statusItem: NSStatusItem!
     private var shelves: [UUID: ShelfController] = [:]
-    private let defaults = UserDefaults.standard
+    /// The shelf that collects new files from each watched folder.
+    private var folderShelves: [String: UUID] = [:]
+    private let prefs = Prefs.shared
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        defaults.register(defaults: ["shakeEnabled": true, "shakeSensitivity": ShakeDetector.Sensitivity.medium.rawValue])
-
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let icon = NSImage(systemSymbolName: "tray.full", accessibilityDescription: "Stash")
-        icon?.isTemplate = true
-        statusItem.button?.image = icon
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
@@ -25,8 +22,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         shake.onShake = { [weak self] point in self?.newShelf(near: point, activate: false) }
-        applyShakeSettings()
+        watcher.onNewFiles = { [weak self] folder, files in self?.folderGotFiles(folder, files) }
+        NotificationCenter.default.addObserver(forName: Prefs.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyPrefs() }
+        }
+        applyPrefs()
 
+        let defaults = UserDefaults.standard
         if !defaults.bool(forKey: "launchedBefore") {
             defaults.set(true, forKey: "launchedBefore")
             if shelves.isEmpty, let screen = NSScreen.main {
@@ -34,15 +36,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         WidgetBridge.shared.schedule()
+
+        // `--settings-tab N` opens Settings on a tab (handy for screenshots).
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "--settings-tab"), i + 1 < args.count, let tab = Int(args[i + 1]) {
+            SettingsWindowController.show(tab: tab)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         Store.shared.saveNow()
     }
 
-    /// Opening the app again (Finder, Spotlight, Launchpad) gives a new shelf.
+    /// Opening the app again (Finder, Spotlight, Launchpad) shows Settings. This is also
+    /// the way back in when the menu bar icon is hidden.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        newShelf(near: NSEvent.mouseLocation, activate: true)
+        SettingsWindowController.show()
         return false
     }
 
@@ -51,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for url in urls where url.scheme == StashURL.scheme {
             switch url.host {
             case "new":
-                newShelf(near: NSEvent.mouseLocation, activate: true)
+                newShelfFromMenu()
             case "shelf":
                 if let id = UUID(uuidString: url.lastPathComponent), Store.shared.shelf(id) != nil {
                     open(id, activate: true)
@@ -62,13 +71,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: Settings
+
+    private func applyPrefs() {
+        shake.shakeEnabled = prefs.shakeEnabled
+        shake.sensitivity = prefs.shakeSensitivity
+        shake.modifier = prefs.modifierEnabled ? prefs.modifierKey.flag : nil
+        shake.ignoredApps = Set(prefs.ignoredApps)
+        shake.apply()
+
+        statusItem.isVisible = prefs.showMenuBarIcon
+        statusItem.button?.image = prefs.menuBarIcon.image
+
+        HotkeyCenter.shared.register(id: 1, prefs.hotkeyNewShelf) { [weak self] in self?.newShelfFromMenu() }
+        HotkeyCenter.shared.register(id: 2, prefs.hotkeyClipboard) { [weak self] in self?.newShelfFromClipboard() }
+
+        watcher.update(prefs.watchedFolders)
+        shelves.values.forEach { $0.panel.applySpaces() }
+    }
+
     // MARK: Shelves
 
     @discardableResult
     func newShelf(near point: CGPoint, activate: Bool) -> ShelfController {
-        let shelf = Shelf(origin: ShelfController.placement(near: point))
+        newShelf(at: ShelfController.placement(near: point), activate: activate)
+    }
+
+    /// For shelves not created by shaking: menu, shortcut, widget, watched folders.
+    @discardableResult
+    func newShelfFromMenu(activate: Bool = true) -> ShelfController {
+        let origin = ShelfController.placement(prefs.shelfLocation, pointer: NSEvent.mouseLocation)
+        return newShelf(at: cascade(origin), activate: activate)
+    }
+
+    func newShelfFromClipboard() {
+        let c = newShelfFromMenu()
+        if !c.accept(NSPasteboard.general) {
+            NSSound.beep()
+            c.close()
+        }
+    }
+
+    private func newShelf(at origin: CGPoint, activate: Bool) -> ShelfController {
+        let shelf = Shelf(origin: origin)
         Store.shared.add(shelf)
         return open(shelf.id, activate: activate)
+    }
+
+    /// Moves a new shelf down a little while another one already sits in that spot.
+    private func cascade(_ origin: CGPoint) -> CGPoint {
+        var p = origin
+        while shelves.values.contains(where: { abs($0.panel.frame.minX - p.x) < 4 && abs($0.panel.frame.maxY - (p.y + ShelfController.compactSize.height)) < 4 }) {
+            p.y -= 28
+            p.x -= 28
+        }
+        return p
     }
 
     @discardableResult
@@ -96,24 +153,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if shelves.isEmpty { Thumbs.shared.purge() }
     }
 
-    // MARK: Settings
-
-    private var sensitivity: ShakeDetector.Sensitivity {
-        ShakeDetector.Sensitivity(rawValue: defaults.integer(forKey: "shakeSensitivity")) ?? .medium
-    }
-
-    private func applyShakeSettings() {
-        shake.sensitivity = sensitivity
-        shake.isEnabled = defaults.bool(forKey: "shakeEnabled")
+    private func folderGotFiles(_ folder: String, _ files: [URL]) {
+        let items = files.map { ShelfItem.file($0) }
+        if let id = folderShelves[folder], let c = shelves[id] {
+            c.add(items)
+            c.show(activate: false)
+        } else {
+            let c = newShelfFromMenu(activate: false)
+            c.add(items)
+            folderShelves[folder] = c.id
+        }
     }
 
     // MARK: Menu bar
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        menu.addItem(ClosureMenuItem(title: L("New Shelf")) { [weak self] in
-            self?.newShelf(near: NSEvent.mouseLocation, activate: true)
-        })
+        menu.addItem(ClosureMenuItem(title: L("New Shelf")) { [weak self] in self?.newShelfFromMenu() })
+        menu.addItem(ClosureMenuItem(title: L("New Shelf from Clipboard")) { [weak self] in self?.newShelfFromClipboard() })
         if !shelves.isEmpty {
             menu.addItem(ClosureMenuItem(title: L("Close All Shelves")) { [weak self] in
                 self?.shelves.values.forEach { $0.close() }
@@ -138,35 +195,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
-        let shakeItem = ClosureMenuItem(title: L("Shake to Open a Shelf")) { [weak self] in
-            guard let self else { return }
-            self.defaults.set(!self.defaults.bool(forKey: "shakeEnabled"), forKey: "shakeEnabled")
-            self.applyShakeSettings()
-        }
-        shakeItem.state = defaults.bool(forKey: "shakeEnabled") ? .on : .off
-        menu.addItem(shakeItem)
-
-        let sensMenu = NSMenu()
-        for (level, title) in [(ShakeDetector.Sensitivity.low, L("Low")), (.medium, L("Medium")), (.high, L("High"))] {
-            let item = ClosureMenuItem(title: title) { [weak self] in
-                self?.defaults.set(level.rawValue, forKey: "shakeSensitivity")
-                self?.applyShakeSettings()
-            }
-            item.state = level == sensitivity ? .on : .off
-            sensMenu.addItem(item)
-        }
-        let sensItem = NSMenuItem(title: L("Shake Sensitivity"), action: nil, keyEquivalent: "")
-        sensItem.submenu = sensMenu
-        menu.addItem(sensItem)
-
-        let login = ClosureMenuItem(title: L("Open at Login")) {
-            let service = SMAppService.mainApp
-            if service.status == .enabled { try? service.unregister() } else { try? service.register() }
-        }
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
-
-        menu.addItem(.separator())
+        let settings = ClosureMenuItem(title: L("Settings…")) { SettingsWindowController.show() }
+        settings.keyEquivalent = ","
+        menu.addItem(settings)
         menu.addItem(ClosureMenuItem(title: L("About Stash")) {
             NSApp.activate(ignoringOtherApps: true)
             let link = "https://github.com/aleinanalytics/stash"
@@ -174,7 +205,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                                         .font: NSFont.systemFont(ofSize: 11)])
             NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
         })
-        let quit = NSMenuItem(title: L("Quit Stash"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.addItem(quit)
+        menu.addItem(NSMenuItem(title: L("Quit Stash"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 }
