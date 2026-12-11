@@ -1,0 +1,41 @@
+/* Shelf */
+"1 item" = "1 elemento";
+"%d items" = "%d elementos";
+"Empty shelf" = "Estante vacío";
+"%@ and %d more" = "%1$@ y %2$d más";
+"Drop files here" = "Soltar archivos aquí";
+"Close Shelf" = "Cerrar estante";
+"Actions" = "Acciones";
+"Drag to take everything, click to switch view" = "Arrastrar para llevarse todo, clic para cambiar la vista";
+"Share…" = "Compartir…";
+"Copy" = "Copiar";
+"Show in Finder" = "Mostrar en Finder";
+"Save to Folder…" = "Guardar en una carpeta…";
+"Save" = "Guardar";
+"Show as List" = "Ver como lista";
+"Show as Pile" = "Ver como pila";
+"Clear Shelf" = "Vaciar estante";
+"Open" = "Abrir";
+"Quick Look" = "Vista rápida";
+"Remove from Shelf" = "Quitar del estante";
+"Text" = "Texto";
+"Image" = "Imagen";
+
+/* Menu bar */
+"New Shelf" = "Nuevo estante";
+"Close All Shelves" = "Cerrar todos los estantes";
+"Recent Shelves" = "Estantes recientes";
+"Clear History" = "Borrar historial";
+"Shake to Open a Shelf" = "Agitar para abrir un estante";
+"Shake Sensitivity" = "Sensibilidad del agitado";
+"Low" = "Baja";
+"Medium" = "Media";
+"High" = "Alta";
+"Open at Login" = "Abrir al iniciar sesión";
+"About Stash" = "Acerca de Stash";
+"Quit Stash" = "Salir de Stash";
+
+/* Widget */
+"No shelves yet" = "Todavía no hay estantes";
+"Shake the pointer while dragging files." = "Agitar el puntero mientras se arrastran archivos.";
+"Reopen your recent shelves." = "Volver a abrir los estantes recientes.";

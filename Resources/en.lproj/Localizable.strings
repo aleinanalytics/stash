@@ -1,0 +1,41 @@
+/* Shelf */
+"1 item" = "1 item";
+"%d items" = "%d items";
+"Empty shelf" = "Empty shelf";
+"%@ and %d more" = "%1$@ and %2$d more";
+"Drop files here" = "Drop files here";
+"Close Shelf" = "Close Shelf";
+"Actions" = "Actions";
+"Drag to take everything, click to switch view" = "Drag to take everything, click to switch view";
+"Share…" = "Share…";
+"Copy" = "Copy";
+"Show in Finder" = "Show in Finder";
+"Save to Folder…" = "Save to Folder…";
+"Save" = "Save";
+"Show as List" = "Show as List";
+"Show as Pile" = "Show as Pile";
+"Clear Shelf" = "Clear Shelf";
+"Open" = "Open";
+"Quick Look" = "Quick Look";
+"Remove from Shelf" = "Remove from Shelf";
+"Text" = "Text";
+"Image" = "Image";
+
+/* Menu bar */
+"New Shelf" = "New Shelf";
+"Close All Shelves" = "Close All Shelves";
+"Recent Shelves" = "Recent Shelves";
+"Clear History" = "Clear History";
+"Shake to Open a Shelf" = "Shake to Open a Shelf";
+"Shake Sensitivity" = "Shake Sensitivity";
+"Low" = "Low";
+"Medium" = "Medium";
+"High" = "High";
+"Open at Login" = "Open at Login";
+"About Stash" = "About Stash";
+"Quit Stash" = "Quit Stash";
+
+/* Widget */
+"No shelves yet" = "No shelves yet";
+"Shake the pointer while dragging files." = "Shake the pointer while dragging files.";
+"Reopen your recent shelves." = "Reopen your recent shelves.";
