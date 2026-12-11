@@ -325,6 +325,7 @@ final class ItemRow: NSView {
     unowned let controller: ShelfController
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
+    private let removeButton = ShelfView.symbolButton("xmark.circle.fill", L("Remove from Shelf"))
     private var hovering = false { didSet { updateBackground() } }
     private var dragStarted = false
     var isSelected = false { didSet { updateBackground() } }
@@ -343,18 +344,26 @@ final class ItemRow: NSView {
         label.lineBreakMode = .byTruncatingMiddle
         label.toolTip = item.kind == .link ? item.link : item.url?.path
 
-        for v in [icon, label] as [NSView] {
+        removeButton.target = self
+        removeButton.action = #selector(removeTapped)
+        removeButton.contentTintColor = .secondaryLabelColor
+        removeButton.isHidden = true
+
+        for v in [icon, label, removeButton] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 34),
+            removeButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
+            removeButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            removeButton.widthAnchor.constraint(equalToConstant: 18),
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 26),
             icon.heightAnchor.constraint(equalToConstant: 26),
             label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            label.trailingAnchor.constraint(equalTo: removeButton.leadingAnchor, constant: -4),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
@@ -368,7 +377,14 @@ final class ItemRow: NSView {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
+        // After a row is removed the list is rebuilt under a still pointer, which sends no
+        // mouseEntered: check by hand so the next row's x is ready for a quick second click.
+        if let window {
+            hovering = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        }
     }
+
+    @objc private func removeTapped() { controller.remove([item.id]) }
 
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
@@ -377,6 +393,7 @@ final class ItemRow: NSView {
         let color: NSColor = isSelected ? .controlAccentColor.withAlphaComponent(0.25)
             : hovering ? .labelColor.withAlphaComponent(0.07) : .clear
         layer?.backgroundColor = color.cgColor
+        removeButton.isHidden = !(hovering || isSelected)
     }
 
     override func mouseDown(with event: NSEvent) {
