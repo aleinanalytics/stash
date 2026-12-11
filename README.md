@@ -35,10 +35,10 @@ Stash is written in plain AppKit (no SwiftUI, no web view, no frameworks to bund
 - Thumbnails are generated only for open shelves and released when the last shelf closes.
 - The widget runs in its own process, started by macOS only when it needs to draw.
 
-- The Settings window is built only when opened and released when closed.
+- The Settings window is built only when you open it.
 - Watched folders use kernel file events: nothing runs until a folder actually changes.
 
-Measured on an M-series Mac with macOS 26 (`footprint`): **about 11 MB** idle, **about 15 MB** with a shelf open.
+Measured on an M-series Mac with macOS 26 (`footprint`): **about 11 MB** idle, **about 15 MB** with one shelf open, about 23 MB with two full shelves.
 
 No special permissions are needed: not Accessibility, not Input Monitoring, not Full Disk Access. The only prompt you may see is the usual macOS one the first time a watched folder such as Downloads is read.
 
@@ -55,7 +55,7 @@ No special permissions are needed: not Accessibility, not Input Monitoring, not 
    or open it, then go to **System Settings > Privacy & Security** and click **Open Anyway**.
 4. To add the widget: right click the desktop, **Edit Widgets**, search for **Stash**.
 
-Requires macOS 14 Sonoma or later. Universal binary (Apple silicon and Intel).
+Built for macOS 14 Sonoma or later (developed and tested on macOS 26). Universal binary (Apple silicon and Intel), under 1 MB.
 
 ## Use
 

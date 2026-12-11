@@ -44,10 +44,23 @@ struct ShelfItem: Codable, Identifiable, Equatable {
         }
     }
 
+    /// The file can be used right now.
+    var isAvailable: Bool {
+        guard kind == .file else { return true }
+        return url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+    }
+
+    /// The disk the file was on is connected. An external disk that is not mounted
+    /// (yet) must not make its files look deleted.
+    var volumeIsMounted: Bool {
+        guard let path, path.hasPrefix("/Volumes/") else { return true }
+        let parts = path.split(separator: "/")
+        return parts.count < 2 || FileManager.default.fileExists(atPath: "/Volumes/\(parts[1])")
+    }
+
+    /// Deleted for good: not there, and not just on a disk that is unplugged.
     var isMissing: Bool {
-        guard kind == .file else { return false }
-        guard let u = url else { return true }
-        return !FileManager.default.fileExists(atPath: u.path)
+        kind == .file && volumeIsMounted && !isAvailable
     }
 }
 

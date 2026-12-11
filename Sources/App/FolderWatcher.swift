@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Watches folders for new files. The kernel wakes the app when a folder changes
 /// (a vnode event on the folder), so idle cost is zero.
@@ -14,11 +14,21 @@ final class FolderWatcher {
 
     private var watches: [String: Watch] = [:]
     private var pending: [String: DispatchWorkItem] = [:]
+    private var wanted: [String] = []
+
+    init() {
+        // A folder on a disk that is not mounted yet (or was ejected) is retried when a disk appears.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didMountNotification, object: nil,
+                                                          queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { guard let self else { return }; self.update(self.wanted) }
+        }
+    }
 
     /// Files still being written by browsers and other apps.
     private static let partialExtensions: Set<String> = ["download", "crdownload", "part", "partial", "tmp", "opdownload"]
 
     func update(_ paths: [String]) {
+        self.wanted = paths
         let wanted = Set(paths)
         for (path, watch) in watches where !wanted.contains(path) {
             watch.source.cancel()
@@ -30,10 +40,19 @@ final class FolderWatcher {
     private func start(_ path: String) {
         let fd = open(path, O_EVTONLY)
         guard fd >= 0 else { return }
-        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete],
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete, .revoke],
                                                                queue: .main)
-        source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.scheduleScan(path) }
+        source.setEventHandler { [weak self, weak source] in
+            MainActor.assumeIsolated {
+                guard let self, let source else { return }
+                if !source.data.intersection([.delete, .revoke]).isEmpty {
+                    // The folder went away (deleted, or its disk was ejected): stop and wait for a mount.
+                    source.cancel()
+                    self.watches[path] = nil
+                    return
+                }
+                self.scheduleScan(path)
+            }
         }
         source.setCancelHandler { close(fd) }
         watches[path] = Watch(source: source, known: Set(Self.list(path)))

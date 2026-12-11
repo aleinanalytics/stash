@@ -432,6 +432,10 @@ final class ItemRow: NSView {
         label.font = .systemFont(ofSize: 12)
         label.lineBreakMode = .byTruncatingMiddle
         label.toolTip = item.kind == .link ? item.link : item.url?.path
+        if !item.isAvailable {
+            alphaValue = 0.45   // on a disk that is not connected right now
+            label.toolTip = (item.path ?? "") + "\n" + L("The disk with this file is not connected.")
+        }
 
         removeButton.target = self
         removeButton.action = #selector(removeTapped)

@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let prefs = Prefs.shared
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        try? FileManager.default.removeItem(at: ShelfController.shareDir)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let menu = NSMenu()
         menu.delegate = self

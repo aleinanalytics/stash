@@ -133,15 +133,16 @@ final class ShelfController: NSObject, NSWindowDelegate, NSDraggingSource,
     // MARK: Receiving drops
 
     func accept(_ pb: NSPasteboard) -> Bool {
-        let (items, promises) = collect(pb)
+        let dir = Store.shared.filesDir(for: id)
+        let (items, promises) = collect(pb, into: dir)
         add(items)
-        receive(promises) { [weak self] urls in self?.add(urls.map { .file($0, owned: true) }) }
+        receive(promises, into: dir) { [weak self] urls in self?.add(urls.map { .file($0, owned: true) }) }
         return !items.isEmpty || !promises.isEmpty
     }
 
     /// Reads what was dropped: files, links, promised files (browser images, Mail attachments),
     /// and as a fallback plain text or image data, saved as files.
-    private func collect(_ pb: NSPasteboard) -> ([ShelfItem], [NSFilePromiseReceiver]) {
+    private func collect(_ pb: NSPasteboard, into dir: URL) -> ([ShelfItem], [NSFilePromiseReceiver]) {
         var items: [ShelfItem] = []
         var promises: [NSFilePromiseReceiver] = []
         let titles = (pb.pasteboardItems ?? []).map { $0.string(forType: NSPasteboard.PasteboardType("public.url-name")) }
@@ -157,10 +158,10 @@ final class ShelfController: NSObject, NSWindowDelegate, NSDraggingSource,
 
         if objects.isEmpty {
             if let text = pb.string(forType: .string), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                if let url = saveFile(named: L("Text"), ext: "txt", data: Data(text.utf8)) { items.append(.file(url, owned: true)) }
+                if let url = saveFile(named: L("Text"), ext: "txt", data: Data(text.utf8), in: dir) { items.append(.file(url, owned: true)) }
             } else if let data = pb.data(forType: .png) ?? pb.data(forType: .tiff),
                       let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) {
-                if let url = saveFile(named: L("Image"), ext: "png", data: png) { items.append(.file(url, owned: true)) }
+                if let url = saveFile(named: L("Image"), ext: "png", data: png, in: dir) { items.append(.file(url, owned: true)) }
             }
         }
 
@@ -168,9 +169,8 @@ final class ShelfController: NSObject, NSWindowDelegate, NSDraggingSource,
     }
 
     /// Calls `done` once per promise as each file arrives.
-    private func receive(_ promises: [NSFilePromiseReceiver], each done: @escaping ([URL]) -> Void) {
+    private func receive(_ promises: [NSFilePromiseReceiver], into dir: URL, each done: @escaping ([URL]) -> Void) {
         guard !promises.isEmpty else { return }
-        let dir = Store.shared.filesDir(for: id)
         for r in promises {
             r.receivePromisedFiles(atDestination: dir, options: [:], operationQueue: promiseQueue) { url, error in
                 guard error == nil else { return }
@@ -181,7 +181,11 @@ final class ShelfController: NSObject, NSWindowDelegate, NSDraggingSource,
 
     /// Instant action: share what was dropped without keeping it on the shelf.
     func share(_ pb: NSPasteboard, with action: InstantAction) -> Bool {
-        let (items, promises) = collect(pb)
+        // Data that is not a file yet goes to a temporary folder, not the shelf's own folder:
+        // that one is deleted when this empty shelf closes, before the share has read it.
+        let dir = Self.shareDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let (items, promises) = collect(pb, into: dir)
         var urls = items.compactMap(\.url)
         var left = promises.count
         let perform = { [weak self] in
@@ -191,7 +195,7 @@ final class ShelfController: NSObject, NSWindowDelegate, NSDraggingSource,
             if self.shelf.items.isEmpty { self.close() }
         }
         if left == 0 { perform() }
-        receive(promises) { got in
+        receive(promises, into: dir) { got in
             urls += got
             left -= 1
             if left == 0 { perform() }
@@ -199,10 +203,13 @@ final class ShelfController: NSObject, NSWindowDelegate, NSDraggingSource,
         return !items.isEmpty || !promises.isEmpty
     }
 
-    private func saveFile(named base: String, ext: String, data: Data) -> URL? {
+    /// Temporary files for instant actions. Emptied at each launch.
+    static let shareDir = FileManager.default.temporaryDirectory.appendingPathComponent("Stash-share", isDirectory: true)
+
+    private func saveFile(named base: String, ext: String, data: Data, in dir: URL) -> URL? {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let url = Store.shared.filesDir(for: id).appendingPathComponent("\(base) \(f.string(from: Date())).\(ext)")
+        let url = dir.appendingPathComponent("\(base) \(f.string(from: Date())).\(ext)")
         return (try? data.write(to: url)) != nil ? url : nil
     }
 
@@ -211,7 +218,7 @@ final class ShelfController: NSObject, NSWindowDelegate, NSDraggingSource,
     func beginDrag(_ items: [ShelfItem], event: NSEvent, from source: NSView) {
         let p = source.convert(event.locationInWindow, from: nil)
         let drags: [NSDraggingItem] = items.enumerated().compactMap { i, item in
-            guard let url = item.url else { return nil }
+            guard item.isAvailable, let url = item.url else { return nil }
             let di = NSDraggingItem(pasteboardWriter: url as NSURL)
             let img = Thumbs.shared.image(for: item, size: 128)
             let o = CGFloat(min(i, 4)) * 4

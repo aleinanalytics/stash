@@ -97,3 +97,4 @@
 "Add Screenshots" = "Agregar Capturas";
 "Add Downloads" = "Agregar Descargas";
 "macOS may ask for permission the first time Stash reads a folder." = "macOS puede pedir permiso la primera vez que Stash lee una carpeta.";
+"The disk with this file is not connected." = "El disco con este archivo no está conectado.";
