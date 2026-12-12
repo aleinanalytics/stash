@@ -93,7 +93,7 @@ VERSION=1.0.0 ./build.sh release
 SIGN_ID="Developer ID Application: Your Name (TEAMID)" ./build.sh release   # sign with your certificate
 ```
 
-To redraw the app icon: `swift tools/make-icon.swift`.
+The icon artwork was made with Google Gemini and lives in `Resources/AppIcon-artwork.png`. `swift tools/make-icon.swift` turns it into `Resources/AppIcon.icns` (rounded tile, transparent corners, shadow).
 
 ### How it is put together
 

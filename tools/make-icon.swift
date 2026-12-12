@@ -1,102 +1,36 @@
-// Draws the Stash app icon and writes Resources/AppIcon.icns.
+// Builds Resources/AppIcon.icns from Resources/AppIcon-artwork.png.
+//
+// The artwork is a square image of the icon tile (made with an image model, then cropped
+// to the tile). This script places it on the standard macOS icon grid: an 824 pt rounded
+// tile on a 1024 canvas, with transparent corners and the usual soft shadow.
+//
 // Run from the repository root:  swift tools/make-icon.swift
 import AppKit
 
-func color(_ hex: UInt32, _ a: CGFloat = 1) -> NSColor {
-    NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-            blue: CGFloat(hex & 0xFF) / 255, alpha: a)
-}
-
-func shadow(_ y: CGFloat, _ blur: CGFloat, _ alpha: CGFloat) {
-    let s = NSShadow()
-    s.shadowOffset = NSSize(width: 0, height: y)
-    s.shadowBlurRadius = blur
-    s.shadowColor = NSColor.black.withAlphaComponent(alpha)
-    s.set()
-}
-
-/// A file card with a folded corner and a few text lines, centred on (0,0).
-func card(fill: NSColor, lines: NSColor) {
-    let w: CGFloat = 300, h: CGFloat = 370, fold: CGFloat = 70
-    let r = NSRect(x: -w / 2, y: -h / 2, width: w, height: h)
-    let p = NSBezierPath()
-    p.move(to: NSPoint(x: r.minX + 34, y: r.minY))
-    p.line(to: NSPoint(x: r.maxX - 34, y: r.minY))
-    p.curve(to: NSPoint(x: r.maxX, y: r.minY + 34), controlPoint1: NSPoint(x: r.maxX - 10, y: r.minY), controlPoint2: NSPoint(x: r.maxX, y: r.minY + 10))
-    p.line(to: NSPoint(x: r.maxX, y: r.maxY - fold))
-    p.line(to: NSPoint(x: r.maxX - fold, y: r.maxY))
-    p.line(to: NSPoint(x: r.minX + 34, y: r.maxY))
-    p.curve(to: NSPoint(x: r.minX, y: r.maxY - 34), controlPoint1: NSPoint(x: r.minX + 10, y: r.maxY), controlPoint2: NSPoint(x: r.minX, y: r.maxY - 10))
-    p.line(to: NSPoint(x: r.minX, y: r.minY + 34))
-    p.curve(to: NSPoint(x: r.minX + 34, y: r.minY), controlPoint1: NSPoint(x: r.minX, y: r.minY + 10), controlPoint2: NSPoint(x: r.minX + 10, y: r.minY))
-    p.close()
-    NSGraphicsContext.saveGraphicsState()
-    shadow(-10, 26, 0.22)
-    fill.setFill()
-    p.fill()
-    NSGraphicsContext.restoreGraphicsState()
-
-    let corner = NSBezierPath()
-    corner.move(to: NSPoint(x: r.maxX - fold, y: r.maxY))
-    corner.line(to: NSPoint(x: r.maxX - fold, y: r.maxY - fold + 14))
-    corner.curve(to: NSPoint(x: r.maxX - fold + 14, y: r.maxY - fold), controlPoint1: NSPoint(x: r.maxX - fold, y: r.maxY - fold + 4), controlPoint2: NSPoint(x: r.maxX - fold + 4, y: r.maxY - fold))
-    corner.line(to: NSPoint(x: r.maxX, y: r.maxY - fold))
-    corner.close()
-    lines.withAlphaComponent(0.5).setFill()
-    corner.fill()
-
-    lines.setFill()
-    for (i, len) in [0.62, 0.74, 0.5].enumerated() {
-        let y = r.maxY - 130 - CGFloat(i) * 46
-        NSBezierPath(roundedRect: NSRect(x: r.minX + 46, y: y, width: (w - 92) * len, height: 20), xRadius: 10, yRadius: 10).fill()
-    }
+guard let artwork = NSImage(contentsOfFile: "Resources/AppIcon-artwork.png") else {
+    fatalError("Resources/AppIcon-artwork.png not found. Run from the repository root.")
 }
 
 func drawIcon() {
-    // Background: the standard macOS icon grid (824 pt tile on a 1024 canvas).
     let tile = NSRect(x: 100, y: 100, width: 824, height: 824)
-    let bg = NSBezierPath(roundedRect: tile, xRadius: 186, yRadius: 186)
+    let shape = NSBezierPath(roundedRect: tile, xRadius: 190, yRadius: 190)
+
+    // Shadow under the tile.
     NSGraphicsContext.saveGraphicsState()
-    shadow(-12, 30, 0.32)
-    color(0xF25C54).setFill()
-    bg.fill()
+    let shadow = NSShadow()
+    shadow.shadowOffset = NSSize(width: 0, height: -10)
+    shadow.shadowBlurRadius = 28
+    shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
+    shadow.set()
+    NSColor.black.setFill()
+    shape.fill()
     NSGraphicsContext.restoreGraphicsState()
-    NSGradient(colors: [color(0xFFB347), color(0xF7845E), color(0xEE5566)])!.draw(in: bg, angle: -90)
 
-    // Cards resting in the tray.
-    let ctx = NSGraphicsContext.current!.cgContext
-    for (dx, dy, angle, fill, lines) in [(-70.0, 560.0, 11.0, color(0xFFE9D6), color(0xF7B48C)),
-                                         (78.0, 572.0, -9.0, color(0xFFF4EA), color(0xF59E80)),
-                                         (0.0, 590.0, 0.0, NSColor.white, color(0xF28A78))] {
-        ctx.saveGState()
-        ctx.translateBy(x: 512 + dx, y: dy)
-        ctx.rotate(by: angle * .pi / 180)
-        card(fill: fill, lines: lines)
-        ctx.restoreGState()
-    }
-
-    // Tray front.
-    let tray = NSBezierPath()
-    let top: CGFloat = 430, bottom: CGFloat = 236, left: CGFloat = 214, right: CGFloat = 810
-    tray.move(to: NSPoint(x: left, y: top))
-    tray.line(to: NSPoint(x: right, y: top))
-    tray.line(to: NSPoint(x: right - 34, y: bottom + 52))
-    tray.curve(to: NSPoint(x: right - 100, y: bottom), controlPoint1: NSPoint(x: right - 42, y: bottom + 18), controlPoint2: NSPoint(x: right - 66, y: bottom))
-    tray.line(to: NSPoint(x: left + 100, y: bottom))
-    tray.curve(to: NSPoint(x: left + 34, y: bottom + 52), controlPoint1: NSPoint(x: left + 66, y: bottom), controlPoint2: NSPoint(x: left + 42, y: bottom + 18))
-    tray.close()
+    // The artwork, clipped to the tile. A few points of bleed hide its anti-aliased edge.
     NSGraphicsContext.saveGraphicsState()
-    shadow(-8, 22, 0.25)
-    NSColor.white.setFill()
-    tray.fill()
+    shape.addClip()
+    artwork.draw(in: tile.insetBy(dx: -5, dy: -5), from: .zero, operation: .copy, fraction: 1)
     NSGraphicsContext.restoreGraphicsState()
-    NSGradient(colors: [NSColor.white, color(0xFDEDE6)])!.draw(in: tray, angle: -90)
-
-    // Rim and a slot on the tray front.
-    color(0xFFFFFF).setFill()
-    NSBezierPath(roundedRect: NSRect(x: left - 16, y: top - 12, width: right - left + 32, height: 34), xRadius: 17, yRadius: 17).fill()
-    color(0xF4A089).setFill()
-    NSBezierPath(roundedRect: NSRect(x: 430, y: 318, width: 164, height: 26), xRadius: 13, yRadius: 13).fill()
 }
 
 func png(_ px: Int) -> Data {
