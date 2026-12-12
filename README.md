@@ -29,6 +29,10 @@
 - **Menu bar app**, no Dock icon. The menu bar icon can be changed or hidden.
 - **English and Spanish**, following the language of your Mac.
 
+<p align="center">
+  <img src="docs/widget.png" width="800" alt="The Stash widget in small, medium and large sizes, showing recent shelves">
+</p>
+
 It is not a file manager. Files stay where they are; the shelf only keeps references. Text, images from the browser and other dropped data that is not a file is saved in `~/Library/Application Support/Stash`.
 
 ## Light on memory
