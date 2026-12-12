@@ -9,6 +9,10 @@
   Shake the pointer while dragging, drop your files, pick them up later.
 </p>
 
+<p align="center">
+  <img src="docs/shelves.png" width="800" alt="Two Stash shelves: one shows a pile of three images, the other a list of six items">
+</p>
+
 ---
 
 ## What it does
@@ -67,12 +71,16 @@ Built for macOS 14 Sonoma or later (developed and tested on macOS 26). Universal
 | Take everything | Drag the pile, or drag the item count in list view |
 | Take one item | Switch to list (click the item count) and drag the row |
 | Preview | Select and press Space |
-| Remove an item | Select and press Delete, or right click > Remove from Shelf |
+| Remove an item | In list view, the x that appears on hover; or select and press Delete, or right click > Remove from Shelf |
 | Close a shelf | The x button or Cmd+W. It stays in Recent Shelves |
 
 If you drag items out and the destination **moves** them (Finder on the same disk, or the Trash), they leave the shelf. If it copies them, they stay.
 
 Everything else is in **Settings** (menu bar icon > Settings, or open Stash again from Applications): shake sensitivity, the modifier key, where new shelves appear, copy instead of move, closing a shelf after emptying it, one Space only, ignored apps, shortcuts, instant actions, watched folders, the menu bar icon and opening at login.
+
+<p align="center">
+  <img src="docs/settings.png" width="560" alt="Stash Settings, Shelves tab">
+</p>
 
 ## Build from source
 
